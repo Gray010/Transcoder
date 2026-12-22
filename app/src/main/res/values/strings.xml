@@ -15,9 +15,10 @@
     <string name="choose_files">Choose files</string>
     <string name="choose_other_files">Choose different files</string>
     <string name="convert">Convert</string>
+    <string name="reading_file">Reading file…</string>
     <string name="state_ready">Ready to convert</string>
     <string name="play_anywhere">Make it play anywhere</string>
-    <string name="play_anywhere_hint_off">Off: fast, keeps the original video. Plays on most new phones and TVs.</string>
+    <string name="play_anywhere_hint_off">Off: fast, keeps the original video. Plays on most new phones and TVs, but maybe not older ones.</string>
     <string name="play_anywhere_hint_on">On: re-converts the video so every device plays it. Slower — can take longer than the video itself.</string>
     <string name="state_queued">Waiting</string>
     <string name="state_probing">Reading file…</string>
@@ -35,7 +36,7 @@
     <string name="subs_dropped_mkv">Some subtitles couldn\'t be kept.</string>
     <string name="no_app">No app can open this file.</string>
     <string name="fmt_mp4">MP4</string>
-    <string name="hint_mp4">Plays anywhere</string>
+    <string name="hint_mp4">Works on most devices</string>
     <string name="fmt_mkv">MKV</string>
     <string name="hint_mkv">Keeps everything</string>
     <string name="fmt_mov">MOV</string>

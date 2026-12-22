@@ -84,7 +84,7 @@ fun MainScreen(vm: MainViewModel) = TranscoderTheme(vm.mode) {
                     }
                     vm.picked.forEachIndexed { index, file ->
                         FileRow(file.name ?: file.uri.lastPathSegment.orEmpty(), file.sizeBytes, file.durationMs, Modifier.clickable(role = Role.Button) { choose() }) {
-                            Note(stringResource(R.string.state_ready))
+                            Note(stringResource(if (file.probing) R.string.reading_file else R.string.state_ready))
                         }
                         val format = vm.format
                         val choice = remember(file.probe, format) {
@@ -111,7 +111,7 @@ fun MainScreen(vm: MainViewModel) = TranscoderTheme(vm.mode) {
                     FormatList(formats, vm.format) { vm.format = it }
                 }
             }
-            ConvertButton(enabled = vm.picked.isNotEmpty()) {
+            ConvertButton(enabled = vm.picked.isNotEmpty() && vm.picked.none { it.probing }) {
                 vm.convert()
                 if (shouldAskForNotifications(context)) permission.launch(Manifest.permission.POST_NOTIFICATIONS)
             }

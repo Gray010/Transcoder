@@ -13,6 +13,7 @@ import com.transcoder.core.Mode
 import com.transcoder.core.OutputFormat
 import com.transcoder.core.ProbeResult
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -25,6 +26,7 @@ data class Picked(
     /** Null if FFmpeg could not read it; converting reports why. */
     val probe: ProbeResult? = null,
     val playAnywhere: Boolean = false,
+    val probing: Boolean = false,
 )
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
@@ -34,6 +36,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var videoFormat by mutableStateOf(OutputFormat.MP4)
     private var audioFormat by mutableStateOf(OutputFormat.MP3)
     private var pickRequest = 0
+    private var pickJob: kotlinx.coroutines.Job? = null
 
     var format: OutputFormat
         get() = if (mode == Mode.VIDEO) videoFormat else audioFormat
@@ -45,23 +48,38 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // An empty list means the picker was dismissed; keep the earlier choice.
         if (uris.isEmpty()) return
         val request = ++pickRequest
+        pickJob?.cancel()
         // Nothing to convert until the new choice is read.
         picked = emptyList()
-        viewModelScope.launch {
-            val found = withContext(Dispatchers.IO) {
+        pickJob = viewModelScope.launch {
+            val rows = withContext(Dispatchers.IO) {
                 uris.map {
                     val (name, size) = queryNameSize(getApplication(), it)
-                    val probe = runCatching { probeSource(getApplication(), it) }.getOrNull()
-                    Picked(it, name, size, readDurationMs(getApplication(), it), probe)
+                    Picked(it, name, size, durationMs = null, probing = true)
                 }
             }
             // A slow earlier query must not replace a newer choice.
-            if (request == pickRequest) picked = found
+            if (request != pickRequest) return@launch
+            picked = rows
+            rows.forEachIndexed { index, row ->
+                ensureActive()
+                val (probe, duration) = withContext(Dispatchers.IO) {
+                    val probe = runCatching { probeSource(getApplication(), row.uri) }.getOrNull()
+                    probe to (probe?.durationMs ?: readDurationMs(getApplication(), row.uri))
+                }
+                if (request == pickRequest) {
+                    update(index) { it.copy(probe = probe, durationMs = duration, probing = false) }
+                }
+            }
         }
     }
 
     fun setPlayAnywhere(index: Int, value: Boolean) {
-        picked = picked.mapIndexed { i, file -> if (i == index) file.copy(playAnywhere = value) else file }
+        update(index) { it.copy(playAnywhere = value) }
+    }
+
+    private fun update(index: Int, change: (Picked) -> Picked) {
+        picked = picked.mapIndexed { i, file -> if (i == index) change(file) else file }
     }
 
     fun convert() {
