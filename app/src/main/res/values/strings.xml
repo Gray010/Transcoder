@@ -65,4 +65,8 @@
     <string name="hint_m4a_alac">Perfect quality for Apple</string>
     <string name="fmt_aiff">AIFF</string>
     <string name="hint_aiff">Perfect quality for Apple, very big</string>
+    <string name="cancel_file">Cancel %1$s</string>
+    <string name="open_file">Open %1$s</string>
+    <string name="share_file">Share %1$s</string>
+    <string name="details_file">Details for %1$s</string>
 </resources>

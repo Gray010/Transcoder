@@ -47,10 +47,12 @@ object JobQueue {
     @Volatile
     internal var session: Pair<Long, Long>? = null
 
-    fun enqueue(ctx: Context, items: List<Pair<Uri, OutputFormat>>) {
+    /** [known] is each item's name and size where the caller already has them, in the same order. */
+    fun enqueue(ctx: Context, items: List<Pair<Uri, OutputFormat>>, known: List<Pair<String?, Long?>> = emptyList()) {
         if (items.isEmpty()) return
-        val added = items.map { (uri, format) ->
-            Job(nextId.incrementAndGet(), uri, FALLBACK_NAME, null, null, format, JobState.Queued)
+        val added = items.mapIndexed { i, (uri, format) ->
+            val (name, size) = known.getOrNull(i) ?: (null to null)
+            Job(nextId.incrementAndGet(), uri, name ?: FALLBACK_NAME, size, null, format, JobState.Queued)
         }
         _jobs.update { it + added }
         // Granting the URIs to the service keeps them readable after the activity is gone.
@@ -61,7 +63,7 @@ object JobQueue {
         ctx.startForegroundService(intent)
         // The service starts above, while the app is surely in the foreground; names follow off the main thread.
         val app = ctx.applicationContext
-        CoroutineScope(Dispatchers.IO).launch { added.forEach { describe(app, it.id, it.source) } }
+        CoroutineScope(Dispatchers.IO).launch { added.filter { it.name == FALLBACK_NAME }.forEach { describe(app, it.id, it.source) } }
     }
 
     fun cancel(id: Long) {
@@ -85,8 +87,10 @@ object JobQueue {
     /** Fills in the job's name and size and returns the name. Blocks, so not for the main thread. */
     internal fun describe(ctx: Context, id: Long, uri: Uri): String {
         val (name, size) = queryNameSize(ctx, uri)
-        val found = name ?: FALLBACK_NAME
-        _jobs.update { list -> list.map { if (it.id == id) it.copy(name = found, sizeBytes = size) else it } }
+        val found = name ?: _jobs.value.firstOrNull { it.id == id }?.name ?: FALLBACK_NAME
+        _jobs.update { list ->
+            list.map { if (it.id == id) it.copy(name = found, sizeBytes = size ?: it.sizeBytes) else it }
+        }
         return found
     }
 }

@@ -28,6 +28,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.transcoder.app.Job
@@ -71,11 +74,11 @@ fun JobRow(job: Job, onCancel: () -> Unit) {
         when (val state = job.state) {
             JobState.Queued -> {
                 Note(stringResource(R.string.state_queued))
-                Action(R.string.cancel, onCancel)
+                Action(R.string.cancel, R.string.cancel_file, job.name, onCancel)
             }
             JobState.Probing -> {
                 Note(stringResource(R.string.state_probing))
-                Action(R.string.cancel, onCancel)
+                Action(R.string.cancel, R.string.cancel_file, job.name, onCancel)
             }
             is JobState.Running -> {
                 val fraction = state.fraction
@@ -92,7 +95,7 @@ fun JobRow(job: Job, onCancel: () -> Unit) {
                         else stringResource(R.string.percent_left, percent, ((left + 59_999) / 60_000).coerceAtLeast(1)),
                     )
                 }
-                Action(R.string.cancel, onCancel)
+                Action(R.string.cancel, R.string.cancel_file, job.name, onCancel)
             }
             is JobState.Done -> {
                 // The word carries the meaning; the mark is decoration.
@@ -102,14 +105,14 @@ fun JobRow(job: Job, onCancel: () -> Unit) {
                     Note(stringResource(if (mkv) R.string.subs_dropped_mkv else R.string.subs_dropped))
                 }
                 Row {
-                    Action(R.string.open) {
+                    Action(R.string.open, R.string.open_file, job.name) {
                         context.launch(
                             Intent(Intent.ACTION_VIEW)
                                 .setDataAndType(state.output, job.format.mime)
                                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
                         )
                     }
-                    Action(R.string.share) {
+                    Action(R.string.share, R.string.share_file, job.name) {
                         val send = Intent(Intent.ACTION_SEND)
                             .setType(job.format.mime)
                             .putExtra(Intent.EXTRA_STREAM, state.output)
@@ -121,7 +124,7 @@ fun JobRow(job: Job, onCancel: () -> Unit) {
             }
             is JobState.Failed -> {
                 Note(stringResource(state.messageRes), MaterialTheme.colorScheme.error)
-                Action(R.string.details) { showLog = true }
+                Action(R.string.details, R.string.details_file, job.name) { showLog = true }
                 if (showLog) LogDialog(state.log) { showLog = false }
             }
             JobState.Cancelled -> Note(stringResource(R.string.state_cancelled))
@@ -129,14 +132,19 @@ fun JobRow(job: Job, onCancel: () -> Unit) {
     }
 }
 
+/** [spoken] names the file for screen readers, so the buttons of different rows can be told apart. */
 @Composable
-private fun Action(label: Int, onClick: () -> Unit) =
-    TextButton(onClick) { Text(stringResource(label)) }
+private fun Action(label: Int, spoken: Int, file: String, onClick: () -> Unit) {
+    val description = stringResource(spoken, file)
+    TextButton(onClick, Modifier.semantics { contentDescription = description }) {
+        Text(stringResource(label), Modifier.clearAndSetSemantics {})
+    }
+}
 
 @Composable
 private fun LogDialog(log: String, onClose: () -> Unit) = AlertDialog(
     onDismissRequest = onClose,
-    confirmButton = { Action(R.string.close, onClose) },
+    confirmButton = { TextButton(onClose) { Text(stringResource(R.string.close)) } },
     title = { Text(stringResource(R.string.details)) },
     text = {
         SelectionContainer(Modifier.verticalScroll(rememberScrollState())) {

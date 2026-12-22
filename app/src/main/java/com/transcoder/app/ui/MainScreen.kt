@@ -50,7 +50,7 @@ fun MainScreen(vm: MainViewModel) = TranscoderTheme(vm.mode) {
     val jobs by JobQueue.jobs.collectAsState()
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { vm.pick(it) }
     // Any file in Video mode: .ts files often have no video MIME type. Audio can come out of a video.
-    val choose = { picker.launch(if (vm.mode == Mode.VIDEO) arrayOf("*/*") else arrayOf("audio/*", "video/*")) }
+    val choose = { picker.launch(if (vm.mode == Mode.VIDEO) arrayOf("*/*") else arrayOf("audio/*", "video/*", "*/*")) }
     // The answer does not matter: conversion runs either way, only the progress notification is hidden.
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
@@ -78,7 +78,7 @@ fun MainScreen(vm: MainViewModel) = TranscoderTheme(vm.mode) {
                         }
                     }
                     vm.picked.forEach { file ->
-                        FileRow(file.name, file.sizeBytes, null, Modifier.clickable(role = Role.Button) { choose() }) {
+                        FileRow(file.name ?: file.uri.lastPathSegment.orEmpty(), file.sizeBytes, file.durationMs, Modifier.clickable(role = Role.Button) { choose() }) {
                             Note(stringResource(R.string.state_ready))
                         }
                         Separator()
@@ -97,7 +97,8 @@ fun MainScreen(vm: MainViewModel) = TranscoderTheme(vm.mode) {
                     )
                 }
                 GroupedCard(stringResource(R.string.format_header)) {
-                    FormatList(OutputFormat.entries.filter { it.mode == vm.mode }, vm.format) { vm.format = it }
+                    val formats = remember(vm.mode) { OutputFormat.entries.filter { it.mode == vm.mode } }
+                    FormatList(formats, vm.format) { vm.format = it }
                 }
             }
             ConvertButton(enabled = vm.picked.isNotEmpty()) {
