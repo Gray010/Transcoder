@@ -105,7 +105,7 @@
 - Map streams explicitly with `-map 0:<index>`. Video formats map every non-attached-pic video stream and every audio stream. Audio formats map only the first audio stream. Data streams and attached pictures are dropped and **not** reported in `dropped` (only subtitles are reported).
 - Per-stream codec flags: `-c:v:N` / `-c:a:N` / `-c:s:N`, where N is the output-relative index.
 - MP4/MOV/3GP add `-movflags +faststart`.
-- Video format with no video stream → `NoVideoStream`. Any format with no audio and no video → `NoAudioStream`. A video format with video but no audio is fine.
+- Video format with no video stream → `NoVideoStream`. Audio format with no audio stream → `NoAudioStream`. A video format with video but no audio is fine.
 - `reencodes` = any stream encoded rather than copied (GIF is always true).
 
 - [ ] **Step 1:** Write the tests:
@@ -115,6 +115,7 @@
   - `hevc → MP4`: video is `libx264`.
   - `anything → MKV`: every mapped stream is `copy`, including subtitles; `dropped` is empty.
   - `mp3-only input → MP4`: throws `NoVideoStream`.
+  - `video-only input → MP3`: throws `NoAudioStream`.
   - `video file → MP3`: args contain `-vn`, map only the first audio stream, `libmp3lame -q:a 2`.
   - `flac → FLAC`: audio is `copy`.
   - `→ GIF`: args contain `palettegen` and `-an`.
@@ -148,7 +149,7 @@
 **Interfaces:**
 - Consumes: `parseProbe`, `buildPlan`, `progressFraction`, `remainingMs`, `OutputFormat`, `NoVideoStream`, `NoAudioStream`, `ProbeFailed`.
 - Produces:
-  - `data class Job(val id: Long, val source: Uri, val name: String, val sizeBytes: Long?, val format: OutputFormat, val state: JobState)`
+  - `data class Job(val id: Long, val source: Uri, val name: String, val sizeBytes: Long?, val durationMs: Long? = null, val format: OutputFormat, val state: JobState)` (`durationMs` is filled in after probing)`
   - `sealed interface JobState { Queued; Probing; Running(fraction: Float?, remainingMs: Long?); Done(output: Uri, dropped: List<StreamInfo>); Failed(messageRes: Int, log: String); Cancelled }`
   - `object JobQueue { val jobs: StateFlow<List<Job>>; fun enqueue(ctx: Context, items: List<Pair<Uri, OutputFormat>>); fun cancel(id: Long) }`. Enqueue starts `ConversionService`.
 
