@@ -6,9 +6,6 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-// CI decodes KEYSTORE_BASE64 into app/release.jks; without it the debug key is used.
-val releaseKey = !System.getenv("KEYSTORE_BASE64").isNullOrEmpty()
-
 android {
     namespace = "com.transcoder.app"
     compileSdk = 35
@@ -22,19 +19,18 @@ android {
         ndk { abiFilters += "arm64-v8a" }
     }
 
+    // shortcut: key is public in the repo (owner's choice, personal use); move it to CI secrets before sharing the app widely.
     signingConfigs {
-        if (releaseKey) create("release") {
-            storeFile = file("release.jks")
-            storePassword = System.getenv("KEYSTORE_PASSWORD")
-            keyAlias = System.getenv("KEY_ALIAS")
-            keyPassword = System.getenv("KEY_PASSWORD")
+        create("release") {
+            storeFile = file("transcoder.keystore")
+            storePassword = "eKODBy1AqfoM0qvtoIVsstiW"
+            keyAlias = "transcoder"
+            keyPassword = "eKODBy1AqfoM0qvtoIVsstiW"
         }
     }
 
     buildTypes {
-        release {
-            signingConfig = signingConfigs.getByName(if (releaseKey) "release" else "debug")
-        }
+        release { signingConfig = signingConfigs.getByName("release") }
     }
 
     buildFeatures { compose = true }

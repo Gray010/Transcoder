@@ -86,7 +86,7 @@ Single screen, Jetpack Compose, light and dark.
 - License: GPL-3.0, because the bundled FFmpeg build is GPL.
 
 ## Build and delivery
-- GitHub Actions builds a release APK (signed with a fixed release key stored in GitHub secrets `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD` (user's choice), so updates install over old builds. Debug-signed if the secrets are missing) on every push, uploads it as a build artifact, and attaches it to a GitHub Release when a tag is pushed.
+- GitHub Actions builds a release APK (signed with a fixed release key committed to the repo (`app/transcoder.keystore`; owner's choice, personal use), so updates install over old builds) on every push, uploads it as a build artifact, and attaches it to a GitHub Release when a tag is pushed.
 - Public repo: `Transcoder` on the user's GitHub.
 - Implementation done by Sonnet subagents.
 
