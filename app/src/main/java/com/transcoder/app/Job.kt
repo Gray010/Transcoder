@@ -84,22 +84,19 @@ object JobQueue {
 
     /** Fills in the job's name and size and returns the name. Blocks, so not for the main thread. */
     internal fun describe(ctx: Context, id: Long, uri: Uri): String {
-        var name: String? = null
-        var size: Long? = null
-        // A failed query only costs the name and size; probing reports an unreadable file.
-        runCatching {
-            val columns = arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)
-            ctx.contentResolver.query(uri, columns, null, null, null)?.use {
-                if (it.moveToFirst()) {
-                    name = it.getString(0)
-                    size = if (it.isNull(1)) null else it.getLong(1)
-                }
-            }
-        }
+        val (name, size) = queryNameSize(ctx, uri)
         val found = name ?: FALLBACK_NAME
         _jobs.update { list -> list.map { if (it.id == id) it.copy(name = found, sizeBytes = size) else it } }
         return found
     }
 }
+
+/** Blocks. Either part is null if the provider does not say; probing reports an unreadable file. */
+internal fun queryNameSize(ctx: Context, uri: Uri): Pair<String?, Long?> = runCatching {
+    val columns = arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)
+    ctx.contentResolver.query(uri, columns, null, null, null)?.use {
+        if (it.moveToFirst()) it.getString(0) to (if (it.isNull(1)) null else it.getLong(1)) else null
+    }
+}.getOrNull() ?: (null to null)
 
 private const val FALLBACK_NAME = "converted"

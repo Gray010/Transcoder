@@ -39,6 +39,9 @@ android {
 
     buildFeatures { compose = true }
 
+    // Compresses the 48 MB of FFmpeg libraries inside the APK.
+    packaging { jniLibs { useLegacyPackaging = true } }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
