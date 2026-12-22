@@ -1,0 +1,107 @@
+package com.transcoder.core
+
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+
+class PlanBuilderTest {
+    private fun video(i: Int, codec: String = "h264", pixFmt: String? = "yuv420p", pic: Boolean = false) =
+        StreamInfo(i, StreamType.VIDEO, codec, pixFmt, pic)
+    private fun audio(i: Int, codec: String = "aac") = StreamInfo(i, StreamType.AUDIO, codec)
+    private fun sub(i: Int, codec: String) = StreamInfo(i, StreamType.SUBTITLE, codec)
+    private fun plan(format: OutputFormat, vararg streams: StreamInfo) =
+        buildPlan("in", "out", ProbeResult(1000, streams.toList()), format)
+
+    private fun ConversionPlan.has(expected: String) =
+        assertTrue(" $expected " in " ${args.joinToString(" ")} ", "missing '$expected' in $args")
+
+    private fun ConversionPlan.exactly(expected: String) = assertEquals(expected, args.joinToString(" "))
+
+    @Test fun tsToMp4() {
+        val dvb = sub(3, "dvb_subtitle")
+        val p = plan(OutputFormat.MP4, video(0), audio(1, "mp2"), audio(2, "mp2"), dvb)
+        p.exactly(
+            "-y -i in -map 0:0 -map 0:1 -map 0:2 -c:v:0 copy -c:a:0 aac -b:a:0 192k " +
+                "-c:a:1 aac -b:a:1 192k -movflags +faststart out",
+        )
+        assertEquals(listOf(dvb), p.dropped)
+        assertTrue(p.reencodes)
+    }
+
+    @Test fun h264AacToMp4IsPureCopy() {
+        val p = plan(OutputFormat.MP4, video(0), audio(1))
+        p.has("-c:v:0 copy -c:a:0 copy")
+        assertFalse(p.reencodes)
+    }
+
+    @Test fun tenBitIsReencoded() {
+        plan(OutputFormat.MP4, video(0, pixFmt = "yuv420p10le"))
+            .has("-c:v:0 libx264 -crf:v:0 23 -preset:v:0 veryfast -pix_fmt:v:0 yuv420p")
+    }
+
+    @Test fun hevcIsReencodedForMp4() {
+        plan(OutputFormat.MP4, video(0, "hevc")).has("-c:v:0 libx264")
+    }
+
+    @Test fun mkvCopiesEverything() {
+        val p = plan(OutputFormat.MKV, video(0, "hevc", "yuv420p10le"), audio(1, "dts"), sub(2, "hdmv_pgs_subtitle"))
+        p.exactly("-y -i in -map 0:0 -map 0:1 -map 0:2 -c:v:0 copy -c:a:0 copy -c:s:0 copy out")
+        assertEquals(emptyList<StreamInfo>(), p.dropped)
+        assertFalse(p.reencodes)
+    }
+
+    @Test fun unknownCodecIsNeverCopied() {
+        val s = sub(2, "")
+        val p = plan(OutputFormat.MKV, video(0, ""), audio(1, ""), s)
+        p.has("-c:v:0 libx264")
+        p.has("-c:a:0 aac")
+        assertEquals(listOf(s), p.dropped)
+    }
+
+    @Test fun missingStreamsThrow() {
+        assertThrows(NoVideoStream::class.java) { plan(OutputFormat.MP4, audio(0, "mp3")) }
+        assertThrows(NoVideoStream::class.java) { plan(OutputFormat.MP4, audio(0, "mp3"), video(1, "mjpeg", pic = true)) }
+        assertThrows(NoAudioStream::class.java) { plan(OutputFormat.MP3, video(0)) }
+    }
+
+    @Test fun videoToMp3TakesFirstAudioOnly() {
+        val p = plan(OutputFormat.MP3, video(0), audio(1), audio(2), sub(3, "subrip"))
+        p.exactly("-y -i in -map 0:1 -vn -c:a:0 libmp3lame -q:a:0 2 out")
+        assertEquals(emptyList<StreamInfo>(), p.dropped)
+    }
+
+    @Test fun flacToFlacCopies() {
+        val p = plan(OutputFormat.FLAC, audio(0, "flac"))
+        p.has("-c:a:0 copy")
+        assertFalse(p.reencodes)
+    }
+
+    @Test fun gif() {
+        val s = sub(3, "subrip")
+        val p = plan(OutputFormat.GIF, video(0, "mjpeg", pic = true), video(1), audio(2), s)
+        p.exactly(
+            "-y -i in -filter_complex [0:v:1]fps=12,scale=480:-1:flags=lanczos,split[a][b];" +
+                "[a]palettegen[p];[b][p]paletteuse -an out",
+        )
+        assertTrue(p.reencodes)
+        assertEquals(listOf(s), p.dropped)
+    }
+
+    @Test fun subripToMp4BecomesMovText() {
+        val p = plan(OutputFormat.MP4, video(0), sub(1, "subrip"))
+        p.has("-c:s:0 mov_text")
+        assertTrue(p.reencodes)
+    }
+
+    @Test fun movTextStaysCopiedInMp4() {
+        assertFalse(plan(OutputFormat.MP4, video(0), sub(1, "mov_text")).reencodes)
+    }
+
+    @Test fun perTrackOptionsForWebmAndAvi() {
+        plan(OutputFormat.WEBM, video(0), audio(1, "opus"), audio(2))
+            .has("-c:v:0 libvpx-vp9 -crf:v:0 32 -b:v:0 0 -row-mt:v:0 1 -c:a:0 copy -c:a:1 libopus -b:a:1 128k")
+        plan(OutputFormat.AVI, video(0, "hevc"), audio(1)).has("-c:v:0 mpeg4 -q:v:0 3 -c:a:0 libmp3lame -q:a:0 2")
+    }
+}
