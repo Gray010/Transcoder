@@ -1,4 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Transcoder</string>
+    <string name="err_no_video">This file has no video. Switch to Audio.</string>
+    <string name="err_no_audio">This file has no sound to convert.</string>
+    <string name="err_unreadable">This file can\'t be read. It may be damaged.</string>
+    <string name="err_failed">Conversion failed. Tap Details to see why.</string>
+    <string name="channel_name">Conversions</string>
+    <string name="converting">Converting %1$s</string>
+    <string name="converting_percent">Converting %1$s · %2$d%%</string>
 </resources>
