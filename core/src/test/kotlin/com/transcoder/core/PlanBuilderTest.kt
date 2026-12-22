@@ -58,6 +58,40 @@ class PlanBuilderTest {
         assertTrue(p.reencodes)
     }
 
+    @Test fun mp3IsReencodedToAacInMp4Family() {
+        for (f in listOf(OutputFormat.MP4, OutputFormat.MOV, OutputFormat.THREE_GP)) {
+            plan(f, video(0), audio(1, "mp3")).has("-c:a:0 aac -b:a:0 192k")
+        }
+    }
+
+    @Test fun x264EncodesForceEvenDimensions() {
+        for (f in listOf(OutputFormat.MP4, OutputFormat.FLV, OutputFormat.TS)) {
+            plan(f, video(0, "vp9")).has("-filter:v:0 scale=trunc(iw/2)*2:trunc(ih/2)*2")
+        }
+    }
+
+    @Test fun opusEncodesNormaliseChannelLayout() {
+        val filter = "-filter:a:0 aformat=channel_layouts=7.1|5.1|stereo|mono"
+        plan(OutputFormat.OPUS, audio(0, "ac3")).has(filter)
+        plan(OutputFormat.WEBM, video(0), audio(1, "ac3")).has(filter)
+    }
+
+    @Test fun mkvDropsSubtitlesItCannotHold() {
+        val teletext = sub(1, "dvb_teletext")
+        val captions = sub(2, "eia_608")
+        val p = plan(OutputFormat.MKV, video(0), teletext, captions, sub(3, "dvb_subtitle"))
+        p.exactly("-y -i in -map 0:0 -map 0:3 -c:v:0 copy -c:s:0 copy out")
+        assertEquals(listOf(teletext, captions), p.dropped)
+    }
+
+    @Test fun tsKeepsDvbSubtitles() {
+        plan(OutputFormat.TS, video(0), sub(1, "dvb_subtitle")).has("-map 0:1 -c:v:0 copy -c:s:0 copy")
+    }
+
+    @Test fun webmConvertsSubripToWebvtt() {
+        plan(OutputFormat.WEBM, video(0, "vp9"), sub(1, "subrip")).has("-c:s:0 webvtt")
+    }
+
     @Test fun unknownCodecIsNeverCopied() {
         val s = sub(2, "")
         val p = plan(OutputFormat.MKV, video(0, ""), audio(1, ""), s)

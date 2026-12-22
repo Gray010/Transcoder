@@ -40,6 +40,7 @@ internal data class SubtitleRule(
     val copy: Set<String>? = emptySet(),
     val convert: Set<String> = emptySet(),
     val target: String = "",
+    val drop: Set<String> = emptySet(),
 )
 
 internal data class FormatRule(
@@ -49,15 +50,20 @@ internal data class FormatRule(
     val muxerArgs: List<String> = emptyList(),
 )
 
-private val x264 = Encoder("libx264", "crf" to "23", "preset" to "veryfast", "pix_fmt" to "yuv420p")
+// libx264 with yuv420p rejects odd frame sizes.
+private val x264 = Encoder(
+    "libx264", "crf" to "23", "preset" to "veryfast", "pix_fmt" to "yuv420p",
+    "filter" to "scale=trunc(iw/2)*2:trunc(ih/2)*2",
+)
 private val aac = Encoder("aac", "b" to "192k")
-private val opus = Encoder("libopus", "b" to "128k")
+// libopus rejects layouts such as 5.1(side).
+private val opus = Encoder("libopus", "b" to "128k", "filter" to "aformat=channel_layouts=7.1|5.1|stereo|mono")
 private val mp3 = Encoder("libmp3lame", "q" to "2")
 private val textSubtitles = setOf("subrip", "ass", "mov_text", "webvtt")
 
 private val mp4Family = FormatRule(
     video = TrackRule(setOf("h264"), x264, pixFmts = setOf("yuv420p", "yuvj420p", null)),
-    audio = TrackRule(setOf("aac", "mp3"), aac),
+    audio = TrackRule(setOf("aac"), aac),
     subtitles = SubtitleRule(setOf("mov_text"), textSubtitles, "mov_text"),
     muxerArgs = listOf("-movflags", "+faststart"),
 )
@@ -72,8 +78,13 @@ internal val OutputFormat.rule: FormatRule?
         OutputFormat.MKV -> FormatRule(
             video = TrackRule(null, x264),
             audio = TrackRule(null, aac),
-            // Matroska cannot hold mov_text.
-            subtitles = SubtitleRule(copy = null, convert = setOf("mov_text"), target = "subrip"),
+            // Matroska cannot hold mov_text, teletext or closed captions.
+            subtitles = SubtitleRule(
+                copy = null,
+                convert = setOf("mov_text"),
+                target = "subrip",
+                drop = setOf("dvb_teletext", "eia_608"),
+            ),
         )
         OutputFormat.WEBM -> FormatRule(
             video = TrackRule(

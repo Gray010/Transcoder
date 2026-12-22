@@ -40,6 +40,7 @@ fun buildPlan(input: String, output: String, probe: ProbeResult, format: OutputF
         for (s in subtitles) {
             val subs = rule.subtitles
             when {
+                s.codec in subs.drop -> dropped += s
                 s.codec in subs.convert && s.codec != subs.target -> add(s, "s", n++, Encoder(subs.target))
                 s.codec.isNotEmpty() && (subs.copy == null || s.codec in subs.copy) -> add(s, "s", n++, null)
                 else -> dropped += s
