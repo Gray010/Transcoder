@@ -29,8 +29,16 @@ internal data class Encoder(val codec: String, val options: List<Pair<String, St
     constructor(codec: String, vararg options: Pair<String, String>) : this(codec, options.toList())
 }
 
-/** [copy] null means any identified codec; [pixFmts] null means any pixel format. */
-internal data class TrackRule(val copy: Set<String>?, val encoder: Encoder, val pixFmts: Set<String?>? = null) {
+/**
+ * [copy] null means any identified codec; [pixFmts] null means any pixel format.
+ * [hiRes] replaces [encoder] for sources above 16 bits per sample.
+ */
+internal data class TrackRule(
+    val copy: Set<String>?,
+    val encoder: Encoder,
+    val pixFmts: Set<String?>? = null,
+    val hiRes: Encoder? = null,
+) {
     fun canCopy(s: StreamInfo) =
         s.codec.isNotEmpty() && (copy == null || s.codec in copy) && (pixFmts == null || s.pixFmt in pixFmts)
 }
@@ -69,6 +77,9 @@ private val mp4Family = FormatRule(
 )
 
 private fun audioOnly(codec: String, encoder: Encoder) = FormatRule(audio = TrackRule(setOf(codec), encoder))
+
+private fun pcm(codec: String, hiResCodec: String) =
+    FormatRule(audio = TrackRule(setOf(codec, hiResCodec), Encoder(codec), hiRes = Encoder(hiResCodec)))
 
 /** Null for GIF, which is a filter graph rather than per-stream copy/encode. */
 internal val OutputFormat.rule: FormatRule?
@@ -111,9 +122,9 @@ internal val OutputFormat.rule: FormatRule?
         OutputFormat.MP3 -> audioOnly("mp3", mp3)
         OutputFormat.M4A_AAC -> audioOnly("aac", aac)
         OutputFormat.FLAC -> audioOnly("flac", Encoder("flac"))
-        OutputFormat.WAV -> audioOnly("pcm_s16le", Encoder("pcm_s16le"))
+        OutputFormat.WAV -> pcm("pcm_s16le", "pcm_s24le")
         OutputFormat.OGG -> audioOnly("vorbis", Encoder("libvorbis", "q" to "6"))
         OutputFormat.OPUS -> audioOnly("opus", opus)
         OutputFormat.M4A_ALAC -> audioOnly("alac", Encoder("alac"))
-        OutputFormat.AIFF -> audioOnly("pcm_s16be", Encoder("pcm_s16be"))
+        OutputFormat.AIFF -> pcm("pcm_s16be", "pcm_s24be")
     }

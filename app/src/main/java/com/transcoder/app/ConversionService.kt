@@ -3,6 +3,7 @@ package com.transcoder.app
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.ContentValues
 import android.content.Intent
@@ -35,6 +36,9 @@ import kotlin.coroutines.resume
 private const val CHANNEL = "conversion"
 private const val NOTIFICATION_ID = 1
 
+// Stands for the source in a plan: each FFmpeg run needs a fresh saf: URL.
+private const val INPUT = "input"
+
 /** Runs the jobs in [JobQueue] one at a time. */
 class ConversionService : Service() {
     private val scope = CoroutineScope(Dispatchers.Main)
@@ -50,6 +54,8 @@ class ConversionService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        // Left behind if the process died mid-conversion.
+        cacheDir.listFiles { _, name -> name.startsWith("out-") || name.endsWith(".palette.png") }?.forEach { it.delete() }
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(CHANNEL, getString(R.string.channel_name), NotificationManager.IMPORTANCE_LOW),
         )
@@ -99,6 +105,7 @@ class ConversionService : Service() {
     private suspend fun convert(queued: Job) {
         var temp: File? = null
         var output: Uri? = null
+        var palette: File? = null
         var done = false
         try {
             JobQueue.setState(queued.id, JobState.Probing)
@@ -115,10 +122,23 @@ class ConversionService : Service() {
             // FFmpeg writes a real file: +faststart reopens its output, which a saf: URL does not survive safely.
             val file = File(cacheDir, "out-${job.id}.${job.format.ext}")
             temp = file
-            // A saf: URL is forgotten once closed, so the input needs a new one after probing.
-            val plan = buildPlan(openSource(job), file.path, probe, job.format)
+            val plan = buildPlan(INPUT, file.path, probe, job.format)
+            if (plan.prePasses.isNotEmpty()) palette = File("${file.path}.palette.png")
+            // A saf: URL is forgotten once closed, so every run opens the source again.
+            fun withSource(args: List<String>) =
+                args.map { if (it == INPUT) openSource(job) else it }.toTypedArray()
 
-            val session = execute(job, plan.args.toTypedArray(), probe.durationMs)
+            for (pass in plan.prePasses) {
+                // No duration: a palette pass has no meaningful progress.
+                val result = execute(job, withSource(pass), null)
+                if (JobQueue.isCancelled(job.id)) return
+                if (!ReturnCode.isSuccess(result.returnCode)) {
+                    fail(job, R.string.err_failed, result.allLogsAsString)
+                    return
+                }
+            }
+
+            val session = execute(job, withSource(plan.args), probe.durationMs)
             when {
                 JobQueue.isCancelled(job.id) -> Unit
                 ReturnCode.isSuccess(session.returnCode) -> {
@@ -137,10 +157,11 @@ class ConversionService : Service() {
                 is ProbeFailed -> R.string.err_unreadable
                 else -> R.string.err_failed
             }
-            fail(queued, message, e.stackTraceToString())
+            fail(queued, message, e.message ?: e.javaClass.simpleName)
         } finally {
             JobQueue.session = null
             temp?.delete()
+            palette?.delete()
             // Only ever the entry inserted above, never the source.
             if (!done) output?.let { runCatching { contentResolver.delete(it, null, null) } }
         }
@@ -149,7 +170,7 @@ class ConversionService : Service() {
     private fun openSource(job: Job): String = try {
         FFmpegKitConfig.getSafParameterForRead(this, job.source)
     } catch (e: Exception) {
-        throw ProbeFailed(e.stackTraceToString())
+        throw ProbeFailed(e.message ?: e.javaClass.simpleName)
     }
 
     private fun publish(file: File, uri: Uri) {
@@ -217,6 +238,14 @@ class ConversionService : Service() {
         .setContentTitle(
             if (percent == null) getString(R.string.converting, name)
             else getString(R.string.converting_percent, name, percent),
+        )
+        .setContentIntent(
+            PendingIntent.getActivity(
+                this,
+                0,
+                Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                PendingIntent.FLAG_IMMUTABLE,
+            ),
         )
         .setOngoing(true)
         .setOnlyAlertOnce(true)

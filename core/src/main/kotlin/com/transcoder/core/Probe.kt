@@ -16,6 +16,7 @@ data class StreamInfo(
     val codec: String,
     val pixFmt: String? = null,
     val attachedPic: Boolean = false,
+    val bitsPerSample: Int? = null,
 )
 
 data class ProbeResult(val durationMs: Long?, val streams: List<StreamInfo>)
@@ -49,6 +50,13 @@ private fun parseStream(stream: JsonObject) = StreamInfo(
     codec = stream.string("codec_name").orEmpty(),
     pixFmt = stream.string("pix_fmt"),
     attachedPic = stream["disposition"]?.jsonObject?.string("attached_pic") == "1",
+    bitsPerSample = stream.string("bits_per_raw_sample")?.toIntOrNull()?.takeIf { it > 0 }
+        ?: when (stream.string("sample_fmt")) {
+            // Lossy decoders output float, so 24-bit keeps their precision too.
+            "s32", "s32p", "flt", "fltp", "dbl", "dblp" -> 24
+            "s16", "s16p" -> 16
+            else -> null
+        },
 )
 
 private fun JsonObject.string(key: String) = get(key)?.jsonPrimitive?.content

@@ -121,9 +121,13 @@ class PlanBuilderTest {
     @Test fun gif() {
         val s = sub(3, "subrip")
         val p = plan(OutputFormat.GIF, video(0, "mjpeg", pic = true), video(1), audio(2), s)
+        assertEquals(
+            listOf("-y -i in -map 0:v:1 -vf fps=12,scale=480:-1:flags=lanczos,palettegen -frames:v 1 -update 1 out.palette.png"),
+            p.prePasses.map { it.joinToString(" ") },
+        )
         p.exactly(
-            "-y -i in -filter_complex [0:v:1]fps=12,scale=480:-1:flags=lanczos,split[a][b];" +
-                "[a]palettegen[p];[b][p]paletteuse -an out",
+            "-y -i in -i out.palette.png -filter_complex [0:v:1]fps=12,scale=480:-1:flags=lanczos[x];" +
+                "[x][1:v]paletteuse -an out",
         )
         assertTrue(p.reencodes)
         assertEquals(listOf(s), p.dropped)
@@ -143,5 +147,18 @@ class PlanBuilderTest {
         plan(OutputFormat.WEBM, video(0), audio(1, "opus"), audio(2))
             .has("-c:v:0 libvpx-vp9 -crf:v:0 32 -b:v:0 0 -row-mt:v:0 1 -c:a:0 copy -c:a:1 libopus -b:a:1 128k")
         plan(OutputFormat.AVI, video(0, "hevc"), audio(1)).has("-c:v:0 mpeg4 -q:v:0 3 -c:a:0 libmp3lame -q:a:0 2")
+    }
+
+    @Test fun hiResAudioKeeps24BitInWavAndAiff() {
+        for ((format, codec) in listOf(OutputFormat.WAV to "pcm_s24le", OutputFormat.AIFF to "pcm_s24be")) {
+            plan(format, audio(0, "flac").copy(bitsPerSample = 24)).has("-c:a:0 $codec")
+            plan(format, audio(0, codec).copy(bitsPerSample = 24)).has("-c:a:0 copy")
+        }
+        plan(OutputFormat.WAV, audio(0, "flac").copy(bitsPerSample = 16)).has("-c:a:0 pcm_s16le")
+        plan(OutputFormat.AIFF, audio(0, "flac")).has("-c:a:0 pcm_s16be")
+    }
+
+    @Test fun flvTakesFirstAudioOnly() {
+        plan(OutputFormat.FLV, video(0), audio(1), audio(2)).exactly("-y -i in -map 0:0 -map 0:1 -c:v:0 copy -c:a:0 copy out")
     }
 }

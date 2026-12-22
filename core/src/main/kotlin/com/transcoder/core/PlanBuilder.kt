@@ -1,7 +1,15 @@
 package com.transcoder.core
 
-/** [args] excludes the binary name. [dropped] lists only the subtitles left out of a video output. */
-data class ConversionPlan(val args: List<String>, val dropped: List<StreamInfo>, val reencodes: Boolean)
+/**
+ * [args] excludes the binary name; [prePasses] run before it, in order.
+ * [dropped] lists only the subtitles left out of a video output.
+ */
+data class ConversionPlan(
+    val args: List<String>,
+    val dropped: List<StreamInfo>,
+    val reencodes: Boolean,
+    val prePasses: List<List<String>> = emptyList(),
+)
 
 class NoVideoStream : Exception()
 
@@ -31,11 +39,15 @@ fun buildPlan(input: String, output: String, probe: ProbeResult, format: OutputF
     }
 
     fun addTracks(streams: List<StreamInfo>, type: String, track: TrackRule) =
-        streams.forEachIndexed { n, s -> add(s, type, n, track.encoder.takeUnless { track.canCopy(s) }) }
+        streams.forEachIndexed { n, s ->
+            val encoder = track.hiRes?.takeIf { (s.bitsPerSample ?: 0) > 16 } ?: track.encoder
+            add(s, type, n, encoder.takeUnless { track.canCopy(s) })
+        }
 
     if (format.mode == Mode.VIDEO) {
         addTracks(videos, "v", rule.video!!)
-        addTracks(audios, "a", rule.audio)
+        // FLV holds a single audio track.
+        addTracks(if (format == OutputFormat.FLV) audios.take(1) else audios, "a", rule.audio)
         var n = 0
         for (s in subtitles) {
             val subs = rule.subtitles
@@ -55,8 +67,18 @@ fun buildPlan(input: String, output: String, probe: ProbeResult, format: OutputF
     return ConversionPlan(args, dropped, reencodes)
 }
 
-/** [videoNumber] is the chosen stream's position among all video streams, cover art included. */
+/**
+ * Two passes, because doing both in one graph buffers every frame in memory.
+ * [videoNumber] is the chosen stream's position among all video streams, cover art included.
+ */
 private fun gifPlan(input: String, output: String, videoNumber: Int, subtitles: List<StreamInfo>): ConversionPlan {
-    val filter = "[0:v:$videoNumber]fps=12,scale=480:-1:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse"
-    return ConversionPlan(listOf("-y", "-i", input, "-filter_complex", filter, "-an", output), subtitles, true)
+    val palette = "$output.palette.png"
+    val scale = "fps=12,scale=480:-1:flags=lanczos"
+    val prePass = listOf(
+        "-y", "-i", input, "-map", "0:v:$videoNumber", "-vf", "$scale,palettegen",
+        "-frames:v", "1", "-update", "1", palette,
+    )
+    val filter = "[0:v:$videoNumber]$scale[x];[x][1:v]paletteuse"
+    val args = listOf("-y", "-i", input, "-i", palette, "-filter_complex", filter, "-an", output)
+    return ConversionPlan(args, subtitles, true, listOf(prePass))
 }

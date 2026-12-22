@@ -71,4 +71,17 @@ class ProbeTest {
             assertThrows(ProbeFailed::class.java, { parseProbe(bad) }, bad)
         }
     }
+
+    @Test
+    fun `bits per sample comes from bits_per_raw_sample, else sample_fmt`() {
+        fun bits(fields: String) =
+            parseProbe("""{"streams":[{"index":0,"codec_type":"audio"$fields}]}""").streams[0].bitsPerSample
+        assertEquals(24, bits(""","bits_per_raw_sample":"24","sample_fmt":"s32""""))
+        assertEquals(20, bits(""","bits_per_raw_sample":20"""))
+        assertEquals(16, bits(""","bits_per_raw_sample":"0","sample_fmt":"s16p""""))
+        for (fmt in listOf("s32", "s32p", "flt", "fltp", "dbl", "dblp")) assertEquals(24, bits(""","sample_fmt":"$fmt""""))
+        assertEquals(16, bits(""","sample_fmt":"s16""""))
+        assertNull(bits(""","sample_fmt":"u8""""))
+        assertNull(bits(""))
+    }
 }
