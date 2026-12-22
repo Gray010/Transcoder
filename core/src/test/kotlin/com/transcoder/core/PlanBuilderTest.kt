@@ -11,8 +11,8 @@ class PlanBuilderTest {
         StreamInfo(i, StreamType.VIDEO, codec, pixFmt, pic)
     private fun audio(i: Int, codec: String = "aac") = StreamInfo(i, StreamType.AUDIO, codec)
     private fun sub(i: Int, codec: String) = StreamInfo(i, StreamType.SUBTITLE, codec)
-    private fun plan(format: OutputFormat, vararg streams: StreamInfo) =
-        buildPlan("in", "out", ProbeResult(1000, streams.toList()), format)
+    private fun plan(format: OutputFormat, vararg streams: StreamInfo, playAnywhere: Boolean = false) =
+        buildPlan("in", "out", ProbeResult(1000, streams.toList()), format, playAnywhere)
 
     private fun ConversionPlan.has(expected: String) =
         assertTrue(" $expected " in " ${args.joinToString(" ")} ", "missing '$expected' in $args")
@@ -36,13 +36,13 @@ class PlanBuilderTest {
         assertFalse(p.reencodes)
     }
 
-    @Test fun tenBitIsReencoded() {
-        plan(OutputFormat.MP4, video(0, pixFmt = "yuv420p10le"))
+    @Test fun tenBitIsReencodedToPlayAnywhere() {
+        plan(OutputFormat.MP4, video(0, pixFmt = "yuv420p10le"), playAnywhere = true)
             .has("-c:v:0 libx264 -crf:v:0 23 -preset:v:0 veryfast -pix_fmt:v:0 yuv420p")
     }
 
-    @Test fun hevcIsReencodedForMp4() {
-        plan(OutputFormat.MP4, video(0, "hevc")).has("-c:v:0 libx264")
+    @Test fun hevcIsReencodedToPlayAnywhere() {
+        plan(OutputFormat.MP4, video(0, "hevc"), playAnywhere = true).has("-c:v:0 libx264")
     }
 
     @Test fun mkvCopiesEverything() {
@@ -66,7 +66,7 @@ class PlanBuilderTest {
 
     @Test fun x264EncodesForceEvenDimensions() {
         for (f in listOf(OutputFormat.MP4, OutputFormat.FLV, OutputFormat.TS)) {
-            plan(f, video(0, "vp9")).has("-filter:v:0 scale=trunc(iw/2)*2:trunc(ih/2)*2")
+            plan(f, video(0, "vp9"), playAnywhere = true).has("-filter:v:0 scale=trunc(iw/2)*2:trunc(ih/2)*2")
         }
     }
 
@@ -160,5 +160,49 @@ class PlanBuilderTest {
 
     @Test fun flvTakesFirstAudioOnly() {
         plan(OutputFormat.FLV, video(0), audio(1), audio(2)).exactly("-y -i in -map 0:0 -map 0:1 -c:v:0 copy -c:a:0 copy out")
+    }
+
+    @Test fun av1ToMp4IsCopiedByDefault() {
+        val p = plan(OutputFormat.MP4, video(0, "av1"), audio(1, "mp2"))
+        p.has("-c:v:0 copy -c:a:0 aac")
+        plan(OutputFormat.MP4, video(0, "av1"), playAnywhere = true).has("-c:v:0 libx264")
+    }
+
+    @Test fun copiedHevcIsTaggedForApplePlayers() {
+        for (f in listOf(OutputFormat.MP4, OutputFormat.MOV)) {
+            plan(f, video(0), video(1, "hevc")).has("-c:v:0 copy -c:v:1 copy -tag:v:1 hvc1")
+        }
+        plan(OutputFormat.MP4, video(0, "hevc")).has("-c:v:0 copy -tag:v:0 hvc1")
+        assertFalse("-tag:v:0" in plan(OutputFormat.MKV, video(0, "hevc")).args)
+    }
+
+    @Test fun tenBitH264IsCopiedByDefault() {
+        plan(OutputFormat.MP4, video(0, pixFmt = "yuv420p10le")).has("-c:v:0 copy")
+    }
+
+    // FFmpeg's MOV muxer refuses AV1 and VP9, so copying them would fail.
+    @Test fun movNeverCopiesAv1OrVp9() {
+        for (codec in listOf("av1", "vp9")) plan(OutputFormat.MOV, video(0, codec)).has("-c:v:0 libx264")
+    }
+
+    @Test fun threeGpStaysStrict() {
+        for (playAnywhere in listOf(false, true)) {
+            for (codec in listOf("av1", "hevc")) {
+                plan(OutputFormat.THREE_GP, video(0, codec), playAnywhere = playAnywhere).has("-c:v:0 libx264")
+            }
+        }
+    }
+
+    @Test fun speedChoiceOnlyWhereThePlansDiffer() {
+        fun choice(format: OutputFormat, codec: String) =
+            hasSpeedChoice(ProbeResult(1000, listOf(video(0, codec), audio(1))), format)
+        for (codec in listOf("av1", "hevc", "vp9")) assertTrue(choice(OutputFormat.MP4, codec), codec)
+        assertTrue(choice(OutputFormat.MOV, "hevc"))
+        assertFalse(choice(OutputFormat.MOV, "av1"))
+        assertFalse(choice(OutputFormat.MP4, "h264"))
+        assertFalse(choice(OutputFormat.MKV, "av1"))
+        for (f in OutputFormat.entries.filter { it.mode == Mode.AUDIO }) assertFalse(choice(f, "av1"), f.name)
+        // No video to convert: buildPlan throws.
+        assertFalse(hasSpeedChoice(ProbeResult(1000, listOf(audio(0))), OutputFormat.MP4))
     }
 }

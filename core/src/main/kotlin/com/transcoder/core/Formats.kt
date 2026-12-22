@@ -76,15 +76,22 @@ private val mp4Family = FormatRule(
     muxerArgs = listOf("-movflags", "+faststart"),
 )
 
+// Fast: keeps modern video as is. FFmpeg's MOV muxer refuses AV1 and VP9.
+private fun TrackRule.fast(vararg codecs: String) = copy(copy = codecs.toSet(), pixFmts = null)
+private val mp4Fast = mp4Family.copy(video = mp4Family.video!!.fast("h264", "hevc", "av1", "vp9"))
+private val movFast = mp4Family.copy(video = mp4Family.video!!.fast("h264", "hevc"))
+
 private fun audioOnly(codec: String, encoder: Encoder) = FormatRule(audio = TrackRule(setOf(codec), encoder))
 
 private fun pcm(codec: String, hiResCodec: String) =
     FormatRule(audio = TrackRule(setOf(codec, hiResCodec), Encoder(codec), hiRes = Encoder(hiResCodec)))
 
 /** Null for GIF, which is a filter graph rather than per-stream copy/encode. */
-internal val OutputFormat.rule: FormatRule?
-    get() = when (this) {
-        OutputFormat.MP4, OutputFormat.MOV, OutputFormat.THREE_GP -> mp4Family
+internal fun OutputFormat.rule(playAnywhere: Boolean): FormatRule? =
+    when (this) {
+        OutputFormat.MP4 -> if (playAnywhere) mp4Family else mp4Fast
+        OutputFormat.MOV -> if (playAnywhere) mp4Family else movFast
+        OutputFormat.THREE_GP -> mp4Family
         // Encoders here only apply to streams ffprobe could not identify.
         OutputFormat.MKV -> FormatRule(
             video = TrackRule(null, x264),

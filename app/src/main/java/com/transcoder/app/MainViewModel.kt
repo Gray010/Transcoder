@@ -11,12 +11,21 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.transcoder.core.Mode
 import com.transcoder.core.OutputFormat
+import com.transcoder.core.ProbeResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** A chosen file that has not been converted yet. */
-data class Picked(val uri: Uri, val name: String?, val sizeBytes: Long?, val durationMs: Long?)
+data class Picked(
+    val uri: Uri,
+    val name: String?,
+    val sizeBytes: Long?,
+    val durationMs: Long?,
+    /** Null if FFmpeg could not read it; converting reports why. */
+    val probe: ProbeResult? = null,
+    val playAnywhere: Boolean = false,
+)
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
     var mode by mutableStateOf(Mode.VIDEO)
@@ -42,7 +51,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val found = withContext(Dispatchers.IO) {
                 uris.map {
                     val (name, size) = queryNameSize(getApplication(), it)
-                    Picked(it, name, size, readDurationMs(getApplication(), it))
+                    val probe = runCatching { probeSource(getApplication(), it) }.getOrNull()
+                    Picked(it, name, size, readDurationMs(getApplication(), it), probe)
                 }
             }
             // A slow earlier query must not replace a newer choice.
@@ -50,8 +60,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun setPlayAnywhere(index: Int, value: Boolean) {
+        picked = picked.mapIndexed { i, file -> if (i == index) file.copy(playAnywhere = value) else file }
+    }
+
     fun convert() {
-        JobQueue.enqueue(getApplication(), picked.map { it.uri to format }, picked.map { it.name to it.sizeBytes })
+        val items = picked.map { Triple(it.uri, format, it.playAnywhere) }
+        JobQueue.enqueue(getApplication(), items, picked.map { it.name to it.sizeBytes })
         picked = emptyList()
     }
 }

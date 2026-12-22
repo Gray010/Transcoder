@@ -64,6 +64,7 @@ Cloud features; iOS; images and documents (scope confirmed as audio and video on
 3. MP4/MOV get `-movflags +faststart`.
 4. *(My call)* Streams: keep **all** audio tracks. Text subtitles become `mov_text` in MP4/MOV; bitmap subtitles (DVB) and data/teletext streams are dropped. When anything is dropped, the row says "Subtitles dropped. Choose MKV to keep them." Nothing is dropped silently.
 5. *(My call)* "Plays anywhere" check: H.264 is copied only when it's 8-bit `yuv420p`; otherwise it's re-encoded. Interlaced video is copied, since modern players deinterlace. Multichannel AAC is copied.
+   Superseded for MP4/MOV (decided later): ask per file, fast by default. Fast copies H.264/HEVC (MP4 also AV1/VP9; FFmpeg's MOV cannot hold them) at any pixel format; the "Make it play anywhere" switch restores the strict rule above. 3GP stays strict.
 6. The compatibility table is one Kotlin map and gets unit tests.
 
 ## UI (Apple style)

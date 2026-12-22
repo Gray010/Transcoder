@@ -13,16 +13,13 @@ import android.os.IBinder
 import android.os.PowerManager
 import android.provider.MediaStore
 import com.antonkarpenko.ffmpegkit.FFmpegKit
-import com.antonkarpenko.ffmpegkit.FFmpegKitConfig
 import com.antonkarpenko.ffmpegkit.FFmpegSession
-import com.antonkarpenko.ffmpegkit.FFprobeKit
 import com.antonkarpenko.ffmpegkit.ReturnCode
 import com.transcoder.core.NoAudioStream
 import com.transcoder.core.NoVideoStream
 import com.transcoder.core.OutputCollection
 import com.transcoder.core.ProbeFailed
 import com.transcoder.core.buildPlan
-import com.transcoder.core.parseProbe
 import com.transcoder.core.progressFraction
 import com.transcoder.core.remainingMs
 import kotlinx.coroutines.CoroutineScope
@@ -111,22 +108,17 @@ class ConversionService : Service() {
             JobQueue.setState(queued.id, JobState.Probing)
             val job = queued.copy(name = JobQueue.describe(this, queued.id, queued.source))
             notify(job.name, null)
-            val probe = parseProbe(
-                FFprobeKit.executeWithArguments(
-                    arrayOf("-v", "quiet", "-print_format", "json", "-show_streams", "-show_format", openSource(job)),
-                ).output,
-            )
+            val probe = probeSource(this, job.source)
             if (JobQueue.isCancelled(job.id)) return
             JobQueue.setState(job.id, JobState.Running(progressFraction(0, probe.durationMs), null), probe.durationMs)
 
             // FFmpeg writes a real file: +faststart reopens its output, which a saf: URL does not survive safely.
             val file = File(cacheDir, "out-${job.id}.${job.format.ext}")
             temp = file
-            val plan = buildPlan(INPUT, file.path, probe, job.format)
+            val plan = buildPlan(INPUT, file.path, probe, job.format, job.playAnywhere)
             if (plan.prePasses.isNotEmpty()) palette = File("${file.path}.palette.png")
-            // A saf: URL is forgotten once closed, so every run opens the source again.
             fun withSource(args: List<String>) =
-                args.map { if (it == INPUT) openSource(job) else it }.toTypedArray()
+                args.map { if (it == INPUT) openSource(this, job.source) else it }.toTypedArray()
 
             for (pass in plan.prePasses) {
                 // No duration: a palette pass has no meaningful progress.
@@ -165,12 +157,6 @@ class ConversionService : Service() {
             // Only ever the entry inserted above, never the source.
             if (!done) output?.let { runCatching { contentResolver.delete(it, null, null) } }
         }
-    }
-
-    private fun openSource(job: Job): String = try {
-        FFmpegKitConfig.getSafParameterForRead(this, job.source)
-    } catch (e: Exception) {
-        throw ProbeFailed(e.message ?: e.javaClass.simpleName)
     }
 
     private fun publish(file: File, uri: Uri) {

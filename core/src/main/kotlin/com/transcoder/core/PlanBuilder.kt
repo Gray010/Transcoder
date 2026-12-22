@@ -15,7 +15,14 @@ class NoVideoStream : Exception()
 
 class NoAudioStream : Exception()
 
-fun buildPlan(input: String, output: String, probe: ProbeResult, format: OutputFormat): ConversionPlan {
+/** [playAnywhere] makes MP4 and MOV re-encode video that older devices may not play. */
+fun buildPlan(
+    input: String,
+    output: String,
+    probe: ProbeResult,
+    format: OutputFormat,
+    playAnywhere: Boolean = false,
+): ConversionPlan {
     // Cover art is stored as a video stream but is not video.
     val videos = probe.streams.filter { it.type == StreamType.VIDEO && !it.attachedPic }
     val audios = probe.streams.filter { it.type == StreamType.AUDIO }
@@ -23,7 +30,7 @@ fun buildPlan(input: String, output: String, probe: ProbeResult, format: OutputF
     if (format.mode == Mode.VIDEO && videos.isEmpty()) throw NoVideoStream()
     if (format.mode == Mode.AUDIO && audios.isEmpty()) throw NoAudioStream()
 
-    val rule = format.rule
+    val rule = format.rule(playAnywhere)
         ?: return gifPlan(input, output, probe.streams.filter { it.type == StreamType.VIDEO }.indexOf(videos[0]), subtitles)
 
     val maps = mutableListOf<String>()
@@ -36,6 +43,9 @@ fun buildPlan(input: String, output: String, probe: ProbeResult, format: OutputF
         codecs += listOf("-c:$type:$n", encoder?.codec ?: "copy")
         encoder?.options?.forEach { (name, value) -> codecs += listOf("-$name:$type:$n", value) }
         if (encoder != null) reencodes = true
+        // Apple players open copied HEVC only under this tag.
+        val apple = format == OutputFormat.MP4 || format == OutputFormat.MOV
+        if (apple && encoder == null && stream.codec == "hevc") codecs += listOf("-tag:$type:$n", "hvc1")
     }
 
     fun addTracks(streams: List<StreamInfo>, type: String, track: TrackRule) =
@@ -66,6 +76,12 @@ fun buildPlan(input: String, output: String, probe: ProbeResult, format: OutputF
     val args = listOf("-y", "-i", input) + maps + codecs + rule.muxerArgs + output
     return ConversionPlan(args, dropped, reencodes)
 }
+
+/** Whether "play anywhere" changes anything for this file and format. */
+fun hasSpeedChoice(probe: ProbeResult, format: OutputFormat): Boolean = runCatching {
+    fun args(playAnywhere: Boolean) = buildPlan("in", "out", probe, format, playAnywhere).args
+    args(false) != args(true)
+}.getOrDefault(false)
 
 /**
  * Two passes, because doing both in one graph buffers every frame in memory.

@@ -16,6 +16,9 @@
     <string name="choose_other_files">Choose different files</string>
     <string name="convert">Convert</string>
     <string name="state_ready">Ready to convert</string>
+    <string name="play_anywhere">Make it play anywhere</string>
+    <string name="play_anywhere_hint_off">Off: fast, keeps the original video. Plays on most new phones and TVs.</string>
+    <string name="play_anywhere_hint_on">On: re-converts the video so every device plays it. Slower — can take longer than the video itself.</string>
     <string name="state_queued">Waiting</string>
     <string name="state_probing">Reading file…</string>
     <string name="state_converting">Converting…</string>

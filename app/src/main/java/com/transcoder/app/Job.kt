@@ -26,6 +26,7 @@ data class Job(
     val durationMs: Long? = null,
     val format: OutputFormat,
     val state: JobState,
+    val playAnywhere: Boolean = false,
 )
 
 sealed interface JobState {
@@ -47,12 +48,12 @@ object JobQueue {
     @Volatile
     internal var session: Pair<Long, Long>? = null
 
-    /** [known] is each item's name and size where the caller already has them, in the same order. */
-    fun enqueue(ctx: Context, items: List<Pair<Uri, OutputFormat>>, known: List<Pair<String?, Long?>> = emptyList()) {
+    /** Each item is a source, its format and its "play anywhere" choice. [known] is each item's name and size where the caller already has them, in the same order. */
+    fun enqueue(ctx: Context, items: List<Triple<Uri, OutputFormat, Boolean>>, known: List<Pair<String?, Long?>> = emptyList()) {
         if (items.isEmpty()) return
-        val added = items.mapIndexed { i, (uri, format) ->
+        val added = items.mapIndexed { i, (uri, format, playAnywhere) ->
             val (name, size) = known.getOrNull(i) ?: (null to null)
-            Job(nextId.incrementAndGet(), uri, name ?: FALLBACK_NAME, size, null, format, JobState.Queued)
+            Job(nextId.incrementAndGet(), uri, name ?: FALLBACK_NAME, size, null, format, JobState.Queued, playAnywhere)
         }
         _jobs.update { it + added }
         // Granting the URIs to the service keeps them readable after the activity is gone.

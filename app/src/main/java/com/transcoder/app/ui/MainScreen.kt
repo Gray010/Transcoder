@@ -13,6 +13,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -20,16 +21,19 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
@@ -43,6 +47,7 @@ import com.transcoder.app.MainViewModel
 import com.transcoder.app.R
 import com.transcoder.core.Mode
 import com.transcoder.core.OutputFormat
+import com.transcoder.core.hasSpeedChoice
 
 @Composable
 fun MainScreen(vm: MainViewModel) = TranscoderTheme(vm.mode) {
@@ -77,10 +82,15 @@ fun MainScreen(vm: MainViewModel) = TranscoderTheme(vm.mode) {
                             Separator()
                         }
                     }
-                    vm.picked.forEach { file ->
+                    vm.picked.forEachIndexed { index, file ->
                         FileRow(file.name ?: file.uri.lastPathSegment.orEmpty(), file.sizeBytes, file.durationMs, Modifier.clickable(role = Role.Button) { choose() }) {
                             Note(stringResource(R.string.state_ready))
                         }
+                        val format = vm.format
+                        val choice = remember(file.probe, format) {
+                            file.probe != null && hasSpeedChoice(file.probe, format)
+                        }
+                        if (choice) PlayAnywhereRow(file.playAnywhere) { vm.setPlayAnywhere(index, it) }
                         Separator()
                     }
                     Text(
@@ -107,6 +117,25 @@ fun MainScreen(vm: MainViewModel) = TranscoderTheme(vm.mode) {
             }
         }
     }
+}
+
+/** The whole row is one switch for screen readers and touch. */
+@Composable
+private fun PlayAnywhereRow(checked: Boolean, onChange: (Boolean) -> Unit) = Row(
+    Modifier
+        .fillMaxWidth()
+        .toggleable(checked, role = Role.Switch, onValueChange = onChange)
+        .heightIn(min = 48.dp)
+        .padding(horizontal = 16.dp, vertical = 8.dp),
+    horizontalArrangement = Arrangement.spacedBy(12.dp),
+    verticalAlignment = Alignment.CenterVertically,
+) {
+    Column(Modifier.weight(1f)) {
+        Text(stringResource(R.string.play_anywhere), style = MaterialTheme.typography.bodyLarge)
+        Note(stringResource(if (checked) R.string.play_anywhere_hint_on else R.string.play_anywhere_hint_off))
+    }
+    // The theme's primary is the accent of the current mode, so the default colours match.
+    Switch(checked, onCheckedChange = null)
 }
 
 /** True once, on the first Convert, when the permission exists and is not yet granted. */
