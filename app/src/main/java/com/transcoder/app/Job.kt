@@ -8,10 +8,13 @@ import android.provider.OpenableColumns
 import com.antonkarpenko.ffmpegkit.FFmpegKit
 import com.transcoder.core.OutputFormat
 import com.transcoder.core.StreamInfo
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicLong
 
 /** [durationMs] is filled in after probing. */
@@ -46,13 +49,19 @@ object JobQueue {
 
     fun enqueue(ctx: Context, items: List<Pair<Uri, OutputFormat>>) {
         if (items.isEmpty()) return
-        _jobs.update { it + items.map { (uri, format) -> newJob(ctx, uri, format) } }
+        val added = items.map { (uri, format) ->
+            Job(nextId.incrementAndGet(), uri, FALLBACK_NAME, null, null, format, JobState.Queued)
+        }
+        _jobs.update { it + added }
         // Granting the URIs to the service keeps them readable after the activity is gone.
         val clip = ClipData.newRawUri(null, items[0].first)
         items.drop(1).forEach { clip.addItem(ClipData.Item(it.first)) }
         val intent = Intent(ctx, ConversionService::class.java).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         intent.clipData = clip
         ctx.startForegroundService(intent)
+        // The service starts above, while the app is surely in the foreground; names follow off the main thread.
+        val app = ctx.applicationContext
+        CoroutineScope(Dispatchers.IO).launch { added.forEach { describe(app, it.id, it.source) } }
     }
 
     fun cancel(id: Long) {
@@ -73,7 +82,8 @@ object JobQueue {
     private val JobState.isFinished
         get() = this is JobState.Done || this is JobState.Failed || this == JobState.Cancelled
 
-    private fun newJob(ctx: Context, uri: Uri, format: OutputFormat): Job {
+    /** Fills in the job's name and size and returns the name. Blocks, so not for the main thread. */
+    internal fun describe(ctx: Context, id: Long, uri: Uri): String {
         var name: String? = null
         var size: Long? = null
         // A failed query only costs the name and size; probing reports an unreadable file.
@@ -86,6 +96,10 @@ object JobQueue {
                 }
             }
         }
-        return Job(nextId.incrementAndGet(), uri, name ?: "converted", size, null, format, JobState.Queued)
+        val found = name ?: FALLBACK_NAME
+        _jobs.update { list -> list.map { if (it.id == id) it.copy(name = found, sizeBytes = size) else it } }
+        return found
     }
 }
+
+private const val FALLBACK_NAME = "converted"

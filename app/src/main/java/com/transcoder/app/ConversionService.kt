@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.Uri
 import android.os.IBinder
+import android.os.PowerManager
 import android.provider.MediaStore
 import com.antonkarpenko.ffmpegkit.FFmpegKit
 import com.antonkarpenko.ffmpegkit.FFmpegKitConfig
@@ -28,6 +29,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import java.io.File
 import kotlin.coroutines.resume
 
 private const val CHANNEL = "conversion"
@@ -38,6 +40,11 @@ class ConversionService : Service() {
     private val scope = CoroutineScope(Dispatchers.Main)
     private var working = false
     private var lastStartId = 0
+
+    // A foreground service alone does not keep the CPU awake with the screen off.
+    private val wakeLock by lazy {
+        getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Transcoder:convert")
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -57,6 +64,7 @@ class ConversionService : Service() {
         startForeground(NOTIFICATION_ID, notification(name, null), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         if (!working) {
             working = true
+            wakeLock.acquire()
             // The loop checks for work on the main thread, so it cannot miss a job added while stopping.
             scope.launch {
                 while (true) {
@@ -64,6 +72,7 @@ class ConversionService : Service() {
                     withContext(Dispatchers.IO) { convert(job) }
                 }
                 working = false
+                releaseWakeLock()
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf(lastStartId)
             }
@@ -74,39 +83,48 @@ class ConversionService : Service() {
     // Android 15 limits dataSync services to 6 hours a day and crashes the app if it keeps running.
     override fun onTimeout(startId: Int, fgsType: Int) {
         JobQueue.jobs.value.forEach { JobQueue.cancel(it.id) }
+        releaseWakeLock()
         stopSelf()
     }
 
-    private suspend fun convert(job: Job) {
+    override fun onDestroy() {
+        releaseWakeLock()
+        super.onDestroy()
+    }
+
+    private fun releaseWakeLock() {
+        if (wakeLock.isHeld) wakeLock.release()
+    }
+
+    private suspend fun convert(queued: Job) {
+        var temp: File? = null
         var output: Uri? = null
         var done = false
         try {
-            JobQueue.setState(job.id, JobState.Probing)
+            JobQueue.setState(queued.id, JobState.Probing)
+            val job = queued.copy(name = JobQueue.describe(this, queued.id, queued.source))
             notify(job.name, null)
             val probe = parseProbe(
                 FFprobeKit.executeWithArguments(
-                    arrayOf(
-                        "-v", "quiet", "-print_format", "json", "-show_streams", "-show_format",
-                        FFmpegKitConfig.getSafParameterForRead(this, job.source),
-                    ),
+                    arrayOf("-v", "quiet", "-print_format", "json", "-show_streams", "-show_format", openSource(job)),
                 ).output,
             )
             if (JobQueue.isCancelled(job.id)) return
             JobQueue.setState(job.id, JobState.Running(progressFraction(0, probe.durationMs), null), probe.durationMs)
 
+            // FFmpeg writes a real file: +faststart reopens its output, which a saf: URL does not survive safely.
+            val file = File(cacheDir, "out-${job.id}.${job.format.ext}")
+            temp = file
             // A saf: URL is forgotten once closed, so the input needs a new one after probing.
-            val input = FFmpegKitConfig.getSafParameterForRead(this, job.source)
-            // Planned before the insert so an unsuitable file never creates an entry; the output is filled in below.
-            val plan = buildPlan(input, "", probe, job.format)
-            val uri = insertOutput(job)
-            output = uri
-            val args = plan.args.dropLast(1) + FFmpegKitConfig.getSafParameter(this, uri, "rw")
+            val plan = buildPlan(openSource(job), file.path, probe, job.format)
 
-            val session = execute(job, args.toTypedArray(), probe.durationMs)
+            val session = execute(job, plan.args.toTypedArray(), probe.durationMs)
             when {
                 JobQueue.isCancelled(job.id) -> Unit
                 ReturnCode.isSuccess(session.returnCode) -> {
-                    contentResolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+                    val uri = insertOutput(job)
+                    output = uri
+                    publish(file, uri)
                     JobQueue.setState(job.id, JobState.Done(uri, plan.dropped))
                     done = !JobQueue.isCancelled(job.id)
                 }
@@ -119,12 +137,27 @@ class ConversionService : Service() {
                 is ProbeFailed -> R.string.err_unreadable
                 else -> R.string.err_failed
             }
-            fail(job, message, e.stackTraceToString())
+            fail(queued, message, e.stackTraceToString())
         } finally {
             JobQueue.session = null
+            temp?.delete()
             // Only ever the entry inserted above, never the source.
             if (!done) output?.let { runCatching { contentResolver.delete(it, null, null) } }
         }
+    }
+
+    private fun openSource(job: Job): String = try {
+        FFmpegKitConfig.getSafParameterForRead(this, job.source)
+    } catch (e: Exception) {
+        throw ProbeFailed(e.stackTraceToString())
+    }
+
+    private fun publish(file: File, uri: Uri) {
+        checkNotNull(contentResolver.openOutputStream(uri, "w")) { "Cannot open the output" }.use { out ->
+            file.inputStream().use { it.copyTo(out) }
+        }
+        val values = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+        check(contentResolver.update(uri, values, null, null) > 0) { "Cannot publish the output" }
     }
 
     private fun fail(job: Job, message: Int, log: String) = JobQueue.setState(job.id, JobState.Failed(message, log))
