@@ -1,0 +1,6 @@
+.superpowers/
+build/
+.gradle/
+local.properties
+*.jks
+.idea/
