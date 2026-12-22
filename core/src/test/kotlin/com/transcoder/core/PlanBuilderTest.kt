@@ -52,6 +52,12 @@ class PlanBuilderTest {
         assertFalse(p.reencodes)
     }
 
+    @Test fun movTextToMkvBecomesSubrip() {
+        val p = plan(OutputFormat.MKV, video(0), sub(1, "mov_text"), sub(2, "ass"))
+        p.has("-c:s:0 subrip -c:s:1 copy")
+        assertTrue(p.reencodes)
+    }
+
     @Test fun unknownCodecIsNeverCopied() {
         val s = sub(2, "")
         val p = plan(OutputFormat.MKV, video(0, ""), audio(1, ""), s)

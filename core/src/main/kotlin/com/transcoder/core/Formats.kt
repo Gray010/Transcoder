@@ -35,7 +35,7 @@ internal data class TrackRule(val copy: Set<String>?, val encoder: Encoder, val 
         s.codec.isNotEmpty() && (copy == null || s.codec in copy) && (pixFmts == null || s.pixFmt in pixFmts)
 }
 
-/** A subtitle codec in [copy] is kept as is, one in [convert] becomes [target], the rest are dropped. */
+/** A subtitle codec in [copy] is kept as is, one in [convert] becomes [target] (checked first), the rest are dropped. */
 internal data class SubtitleRule(
     val copy: Set<String>? = emptySet(),
     val convert: Set<String> = emptySet(),
@@ -72,7 +72,8 @@ internal val OutputFormat.rule: FormatRule?
         OutputFormat.MKV -> FormatRule(
             video = TrackRule(null, x264),
             audio = TrackRule(null, aac),
-            subtitles = SubtitleRule(copy = null),
+            // Matroska cannot hold mov_text.
+            subtitles = SubtitleRule(copy = null, convert = setOf("mov_text"), target = "subrip"),
         )
         OutputFormat.WEBM -> FormatRule(
             video = TrackRule(
