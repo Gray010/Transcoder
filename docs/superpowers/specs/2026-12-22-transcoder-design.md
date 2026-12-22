@@ -72,7 +72,7 @@ Single screen, Jetpack Compose, light and dark.
 - Large title "Transcoder" at the top. Below it, an iOS-style segmented control: **Video | Audio**.
 - Accent color follows the mode: **Video = systemBlue `#0A84FF`**, **Audio = systemPink `#FF2D55`**. The whole screen re-tints with a short crossfade when you switch.
 - A grouped, inset, rounded card holds the chosen file(s) (name, size, duration). Tapping it opens the system file picker. Multiple files are allowed and run one after another.
-- A second grouped card holds the output format list: rows with a checkmark, plus a subtitle on MP4 ("Plays anywhere") and MKV ("Keeps everything").
+- A second grouped card holds the output format list: rows with a checkmark, plus a subtitle on MP4 ("Works on most devices") and MKV ("Keeps everything").
 - A full-width rounded **Convert** button at the bottom in the accent color. It scales to 0.97 on press.
 - While converting: a progress bar per file with percentage and time left, plus a Cancel button.
 - When done: the row shows a checkmark with **Open** and **Share**.
